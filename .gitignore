@@ -1,4 +1,7 @@
-data/
+data/*
+!data/examples/
+data/examples/*
+!data/examples/shop.sqlite
 .venv/
 __pycache__/
 *.pyc

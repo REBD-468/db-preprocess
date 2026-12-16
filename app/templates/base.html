@@ -3,26 +3,105 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>{% block title %}数据库数据预处理{% endblock %}</title>
-  <link rel="stylesheet" href="/static/app.css?v=3">
+  <title>{% block title %}数据清洗-demo{% endblock %}</title>
+  <link rel="stylesheet" href="/static/app.css?v=6">
 </head>
 <body>
 <div class="app-frame">
   <aside class="app-shell-sidebar">
-    <div class="app-sidebar-brand">数据库数据预处理</div>
-    <div class="app-nav-group-label">数据链路</div>
-    <ul class="app-nav-list">
-      <li><a class="{% if active == 'sources' %}active{% endif %}" href="/sources{{ q }}">数据源设置{% if sources_ready %}<span class="mark">已连通</span>{% endif %}</a></li>
-      <li><a class="{% if active == 'fetch' %}active{% endif %}" href="/fetch{{ q }}">数据库取数{% if fetch_ready %}<span class="mark">已有结果</span>{% endif %}</a></li>
-      <li><a class="{% if active == 'jobs' %}active{% endif %}" href="/jobs{{ q }}">数据作业{% if jobs_ready %}<span class="mark">已写回</span>{% endif %}</a></li>
-    </ul>
-    <ul class="app-nav-list app-nav-help">
-      <li><a class="{% if active == 'help' %}active{% endif %}" href="/help{{ q }}">帮助</a></li>
-    </ul>
+    <div class="app-sidebar-brand">数据清洗-demo</div>
+    <nav class="app-side-nav" aria-label="主导航">
+      <ul class="app-nav-list">
+        <li>
+          <a class="app-nav-link{% if active == 'sources' %} active{% endif %}" href="/sources{{ q }}">数据源设置{% if sources_ready %}<span class="mark">已连通</span>{% endif %}</a>
+        </li>
+        <li>
+          <a class="app-nav-link{% if active == 'fetch' %} active{% endif %}" href="/fetch{{ q }}">数据库取数{% if fetch_ready %}<span class="mark">已有结果</span>{% endif %}</a>
+        </li>
+        <li class="app-nav-group{% if active == 'jobs' %} open{% endif %}" data-group="jobs">
+          <button type="button" class="app-nav-group-toggle" aria-expanded="{{ 'true' if active == 'jobs' else 'false' }}">
+            <span>数据作业</span>
+            {% if jobs_ready %}<span class="mark">已写回</span>{% endif %}
+            <span class="app-nav-caret" aria-hidden="true"></span>
+          </button>
+          <ul class="app-nav-sub">
+            <li><a class="app-nav-sublink{% if job_nav == 'source' %} active{% endif %}" href="/rules/source{{ q }}">源表清洗</a></li>
+            <li><a class="app-nav-sublink{% if job_nav == 'agg' %} active{% endif %}" href="/rules/agg{{ q }}">多表聚合</a></li>
+            <li><a class="app-nav-sublink{% if job_nav == 'secondary' %} active{% endif %}" href="/rules/secondary{{ q }}">二次清洗</a></li>
+            <li><a class="app-nav-sublink{% if job_nav == 'construct' %} active{% endif %}" href="/rules/construct{{ q }}">特征构造</a></li>
+            <li><a class="app-nav-sublink{% if job_nav == 'pipeline' %} active{% endif %}" href="/jobs/pipeline{{ q }}">清洗作业</a></li>
+            <li><a class="app-nav-sublink{% if job_nav == 'active' %} active{% endif %}" href="/jobs/active{{ q }}">进行中</a></li>
+            <li><a class="app-nav-sublink{% if job_nav == 'failed' %} active{% endif %}" href="/jobs/failed{{ q }}">失败任务</a></li>
+            <li><button type="button" class="app-nav-sublink" id="open-clean-settings">清洗设置</button></li>
+          </ul>
+        </li>
+      </ul>
+      <ul class="app-nav-list app-nav-help">
+        <li><a class="app-nav-link{% if active == 'help' %} active{% endif %}" href="/help{{ q }}">帮助</a></li>
+      </ul>
+    </nav>
   </aside>
   <main class="app-main">
     {% block content %}{% endblock %}
   </main>
 </div>
+<dialog class="sheet" id="clean-settings">
+  <div class="sheet-head">
+    <h2>清洗设置</h2>
+    <button type="button" class="secondary" id="close-clean-settings">关闭</button>
+  </div>
+  <form method="post" action="/jobs/settings{{ q }}">
+    <div class="row">
+      <div>
+        <label>切片数（行/片）</label>
+        <input name="fetch_batch_size" type="number" min="1" max="2000000" value="{{ clean_settings.fetch_batch_size }}">
+      </div>
+      <div>
+        <label>写批行数</label>
+        <input name="write_batch_size" type="number" min="1" max="50000" value="{{ clean_settings.write_batch_size }}">
+      </div>
+    </div>
+    <div class="row">
+      <div>
+        <label>分批读分页</label>
+        <select name="page_mode">
+          <option value="cursor" {% if clean_settings.page_mode == 'cursor' %}selected{% endif %}>服务端游标</option>
+          <option value="keyset" {% if clean_settings.page_mode == 'keyset' %}selected{% endif %}>键集分页</option>
+        </select>
+      </div>
+      <div>
+        <label>键集列名</label>
+        <input name="keyset_column" value="{{ clean_settings.keyset_column }}">
+      </div>
+    </div>
+    <div class="row">
+      <div>
+        <label>内存危险线（%）</label>
+        <input name="mem_danger_ratio_pct" type="number" min="50" max="99" value="{{ clean_settings.mem_danger_ratio_pct }}">
+      </div>
+      <div>
+        <label>并行路数（1–4）</label>
+        <input name="parallel_shards" type="number" min="1" max="4" value="{{ clean_settings.parallel_shards }}">
+      </div>
+    </div>
+    <p class="muted">可按行处理的规则按切片读、洗、写。去重、聚合和关联仍整表执行。作业未单独指定时用这里的值。</p>
+    <button type="submit">保存设置</button>
+  </form>
+</dialog>
+<script>
+const settingsDialog = document.getElementById("clean-settings");
+const openSettings = document.getElementById("open-clean-settings");
+if (openSettings && settingsDialog) {
+  openSettings.addEventListener("click", () => settingsDialog.showModal());
+  document.getElementById("close-clean-settings").addEventListener("click", () => settingsDialog.close());
+}
+document.querySelectorAll(".app-nav-group-toggle").forEach((button) => {
+  button.addEventListener("click", () => {
+    const group = button.closest(".app-nav-group");
+    const open = group.classList.toggle("open");
+    button.setAttribute("aria-expanded", open ? "true" : "false");
+  });
+});
+</script>
 </body>
 </html>

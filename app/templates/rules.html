@@ -1,0 +1,218 @@
+{% extends "base.html" %}
+{% block title %}{{ kind_label }}{% endblock %}
+{% block content %}
+<h1>{{ kind_label }}</h1>
+{% if error and not open_modal %}<div class="alert">{{ error }}</div>{% endif %}
+{% set create_label = {'source': '新建规则', 'secondary': '新建规则', 'agg': '新建聚合规则', 'construct': '新建构造规则'}[kind] %}
+<div class="page-create-bar">
+  <button type="button" id="open-rule">{{ create_label }}</button>
+</div>
+<div class="card" style="padding:0">
+  <table>
+    <thead>
+      <tr><th>ID</th><th>规则名称</th><th>步骤数</th><th>说明</th><th>创建时间</th><th>操作</th></tr>
+    </thead>
+    <tbody>
+    {% for rule in rules %}
+      <tr>
+        <td>{{ rule.id }}</td>
+        <td>{{ rule.name }}</td>
+        <td>{{ rule.definition|step_count }} 步</td>
+        <td class="muted">{{ rule.description or '—' }}</td>
+        <td>{{ rule.created_at.strftime('%Y-%m-%d %H:%M') if rule.created_at else '—' }}</td>
+        <td class="row-actions">
+          <button type="button" class="secondary js-run" data-id="{{ rule.id }}" data-name="{{ rule.name }}">执行</button>
+          <form method="post" action="/rules/{{ rule.id }}/delete{{ q }}" onsubmit="return confirm('确定删除规则「{{ rule.name }}」？');">
+            <button class="warn" type="submit">删除</button>
+          </form>
+        </td>
+      </tr>
+    {% else %}
+      <tr><td colspan="6" class="muted">暂无{{ kind_label }}规则，点击「{{ create_label }}」开始</td></tr>
+    {% endfor %}
+    </tbody>
+  </table>
+</div>
+
+<dialog class="sheet" id="rule-dialog">
+  <div class="sheet-head">
+    <h2>{{ create_label }}</h2>
+    <button type="button" class="secondary" id="close-rule">关闭</button>
+  </div>
+  {% if error and open_modal %}<div class="alert">{{ error }}</div>{% endif %}
+  <form method="post" action="/rules/{{ kind }}/new{{ q }}" id="rule-form">
+    <label>规则名称</label>
+    <input name="name" required placeholder="例如：删除空客户名">
+    <label>说明</label>
+    <input name="description">
+    <label>步骤</label>
+    <div id="steps"></div>
+    <p><button type="button" class="secondary" id="add-step">添加步骤</button></p>
+    <input type="hidden" name="definition" id="definition" value="[]">
+    <label><input type="checkbox" name="schedule_enabled" value="1" style="width:auto"> 定时执行</label>
+    <div class="row">
+      <div>
+        <label>定时方式</label>
+        <select name="schedule_kind"><option value="interval">间隔（分钟）</option><option value="cron">cron（分 时 * * *）</option></select>
+      </div>
+      <div>
+        <label>表达式</label>
+        <input name="schedule_expr" placeholder="30 或 0 2 * * *">
+      </div>
+    </div>
+    <label>定时使用的取数结果</label>
+    <select name="schedule_dataset_id"><option value="">不绑定</option>{% for item in datasets %}<option value="{{ item.id }}">{{ item.name }}</option>{% endfor %}</select>
+    <div class="actions"><button type="submit">保存规则</button></div>
+  </form>
+</dialog>
+
+<dialog class="sheet" id="run-dialog">
+  <div class="sheet-head">
+    <h2 id="run-title">执行规则</h2>
+    <button type="button" class="secondary" id="close-run">关闭</button>
+  </div>
+  <form method="post" id="run-form">
+    <label>主表取数结果（别名 main）</label>
+    <select name="dataset_id" required>
+      {% for item in datasets %}<option value="{{ item.id }}">{{ item.name }}（{{ item.row_count }} 行）</option>{% endfor %}
+    </select>
+    {% if kind in ['agg', 'construct'] %}
+    <div class="row">
+      <div>
+        <label>附加表取数结果</label>
+        <select name="extra_dataset_id"><option value="">不使用</option>{% for item in datasets %}<option value="{{ item.id }}">{{ item.name }}</option>{% endfor %}</select>
+      </div>
+      <div>
+        <label>附加表别名</label>
+        <input name="extra_alias" value="extra">
+      </div>
+    </div>
+    {% endif %}
+    <div class="row">
+      <div>
+        <label>写回数据源（可空）</label>
+        <select name="target_source_id"><option value="">不写回</option>{% for item in sources %}<option value="{{ item.id }}">{{ item.name }}</option>{% endfor %}</select>
+      </div>
+      <div>
+        <label>目标表</label>
+        <input name="target_table" placeholder="留空则只产出结果数据集">
+      </div>
+    </div>
+    <div class="row">
+      <div>
+        <label>写入方式</label>
+        <select name="write_mode"><option value="upsert">Upsert</option><option value="append">追加</option><option value="replace">替换整表</option></select>
+      </div>
+      <div>
+        <label>Upsert 键列</label>
+        <input name="upsert_key" value="id">
+      </div>
+    </div>
+    <button type="submit">执行</button>
+  </form>
+</dialog>
+<script>
+const kind = {{ kind|tojson }};
+const ops = {
+  source: ["drop_na","dedup","fill_na","filter_compare","filter_isin","filter_range","filter_str","drop_cols","rename_cols","cast_type","calc_formula","date_diff","py_script"],
+  secondary: ["drop_na","dedup","fill_na","filter_compare","filter_isin","filter_range","filter_str","drop_cols","rename_cols","cast_type","calc_formula","date_diff","py_script"],
+  agg: ["join","groupby_agg","py_script"],
+  construct: ["date_diff","arith","fill_zero","time_window","join","groupby_agg","py_script"]
+};
+const labels = {
+  drop_na:"删除空值行", dedup:"去重", fill_na:"空值填充", filter_compare:"比较过滤", filter_isin:"集合过滤",
+  filter_range:"数值范围", filter_str:"文字过滤", drop_cols:"删除列", rename_cols:"重命名", cast_type:"类型转换",
+  calc_formula:"公式计算", date_diff:"日期差", py_script:"自定义脚本", join:"表关联", groupby_agg:"分组汇总",
+  arith:"四则计算", fill_zero:"空值填 0", time_window:"时间窗口"
+};
+const box = document.getElementById("steps");
+function field(name, placeholder) {
+  return '<label>' + name + '</label><input data-k="' + name + '" placeholder="' + (placeholder || "") + '">';
+}
+function area(name, placeholder) {
+  return '<label>' + name + '</label><textarea data-k="' + name + '" rows="4" placeholder="' + placeholder + '"></textarea>';
+}
+function fieldsFor(op) {
+  if (op === "drop_na" || op === "dedup" || op === "drop_cols" || op === "fill_zero") return field("cols", "customer,amount");
+  if (op === "fill_na") return field("col", "amount") + field("value", "0");
+  if (op === "filter_compare") return field("col", "status") + field("cmp", "==") + field("value", "paid");
+  if (op === "filter_isin" || op === "filter_str") return field("col", "status") + field("values", "paid,unpaid") + (op === "filter_str" ? field("match", "equals") : "");
+  if (op === "filter_range") return field("col", "amount") + field("min", "0") + field("max", "100");
+  if (op === "rename_cols") return field("mapping", "old:new,amount:amt");
+  if (op === "cast_type") return field("col", "amount") + field("dtype", "float");
+  if (op === "calc_formula" || op === "arith") return field("new_col", "double_amount") + field("formula", "amount * 2");
+  if (op === "date_diff") return field("col_start", "start_date") + field("col_end", "end_date") + field("new_col", "days") + field("unit", "days");
+  if (op === "join") return field("left", "main") + field("right", "extra") + field("left_on", "customer") + field("right_on", "name") + field("how", "left") + field("into", "main");
+  if (op === "groupby_agg") return field("src", "main") + field("by", "customer") + field("col", "amount") + field("func", "sum") + field("as", "amount_sum") + field("into", "main");
+  if (op === "time_window") return field("date_col", "order_date") + field("value_col", "amount") + field("by", "customer") + field("months", "6") + field("agg", "sum") + field("as", "amount_6m");
+  return area("code", "def transform(df):\n    return df.dropna()");
+}
+function addStep() {
+  const wrap = document.createElement("div");
+  wrap.className = "card";
+  const select = document.createElement("select");
+  (ops[kind] || ops.source).forEach((op) => {
+    const option = document.createElement("option");
+    option.value = op;
+    option.textContent = labels[op] || op;
+    select.appendChild(option);
+  });
+  const body = document.createElement("div");
+  function paint() { body.innerHTML = fieldsFor(select.value); }
+  select.addEventListener("change", paint);
+  wrap.appendChild(select);
+  wrap.appendChild(body);
+  const remove = document.createElement("button");
+  remove.type = "button";
+  remove.className = "secondary";
+  remove.textContent = "移除此步骤";
+  remove.addEventListener("click", () => wrap.remove());
+  wrap.appendChild(remove);
+  box.appendChild(wrap);
+  paint();
+}
+document.getElementById("add-step").addEventListener("click", addStep);
+addStep();
+document.getElementById("rule-form").addEventListener("submit", () => {
+  const steps = [];
+  box.querySelectorAll(".card").forEach((card) => {
+    const op = card.querySelector("select").value;
+    const step = {op};
+    card.querySelectorAll("[data-k]").forEach((input) => {
+      const key = input.dataset.k;
+      const value = input.value.trim();
+      if (!value) return;
+      if (key === "cols" || key === "values") step[key] = value.split(",").map((part) => part.trim()).filter(Boolean);
+      else if (key === "mapping") {
+        step.mapping = {};
+        value.split(",").forEach((pair) => {
+          const bits = pair.split(":");
+          if (bits[0] && bits[1]) step.mapping[bits[0].trim()] = bits[1].trim();
+        });
+      } else if (key === "min" || key === "max" || key === "months") step[key] = Number(value);
+      else if (op === "groupby_agg" && key === "col") step.aggs = [{col: value, func: "", as: ""}];
+      else if (op === "groupby_agg" && key === "func") step.aggs[0].func = value;
+      else if (op === "groupby_agg" && key === "as") step.aggs[0].as = value;
+      else step[key] = value;
+    });
+    steps.push(step);
+  });
+  document.getElementById("definition").value = JSON.stringify(steps);
+});
+const ruleDialog = document.getElementById("rule-dialog");
+document.getElementById("open-rule").addEventListener("click", () => ruleDialog.showModal());
+document.getElementById("close-rule").addEventListener("click", () => ruleDialog.close());
+const runDialog = document.getElementById("run-dialog");
+document.getElementById("close-run").addEventListener("click", () => runDialog.close());
+document.querySelectorAll(".js-run").forEach((button) => {
+  button.addEventListener("click", () => {
+    document.getElementById("run-title").textContent = "执行「" + button.dataset.name + "」";
+    document.getElementById("run-form").action = "/rules/" + button.dataset.id + "/run{{ q }}";
+    runDialog.showModal();
+  });
+});
+{% if open_modal|default(false) or request.query_params.get('open') == '1' %}
+ruleDialog.showModal();
+{% endif %}
+</script>
+{% endblock %}

@@ -1,0 +1,9 @@
+{% extends "base.html" %}
+{% block title %}{{ page_title }}{% endblock %}
+{% block content %}
+<h1>{{ page_title }}</h1>
+<p class="lead">{{ lead }}</p>
+<div class="card">
+  <p>这一步保留与原项目相同的入口。当前 demo 可执行的清洗写回在 <a href="/jobs{{ q }}">源表清洗</a>。</p>
+</div>
+{% endblock %}

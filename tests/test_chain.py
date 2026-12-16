@@ -1,25 +1,6 @@
-import os
 from pathlib import Path
 
 import pandas as pd
-import pytest
-from fastapi.testclient import TestClient
-
-
-@pytest.fixture()
-def client(tmp_path, monkeypatch):
-    monkeypatch.setenv("DB_PREP_DATA", str(tmp_path))
-    from app import config, db
-
-    config.DATA_DIR = tmp_path
-    config.DB_PATH = tmp_path / "app.db"
-    config.SECRET_PATH = tmp_path / "secret.key"
-    config.SNAPSHOT_DIR = tmp_path / "snapshots"
-    db.init_db()
-    from app.main import app
-
-    with TestClient(app) as test_client:
-        yield test_client
 
 
 def test_chain_preview_fetch_upsert(client, tmp_path: Path):

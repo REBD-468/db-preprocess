@@ -1,0 +1,25 @@
+{% extends "base.html" %}
+{% block title %}{{ page_title }}{% endblock %}
+{% block content %}
+<h1>{{ page_title }}</h1>
+<p class="lead">{{ lead }}</p>
+<div class="card">
+  <table>
+    <thead><tr><th>名称</th><th>目标表</th><th>方式</th><th>状态</th><th>行数</th><th>错误</th></tr></thead>
+    <tbody>
+    {% for item in jobs %}
+      <tr>
+        <td>{{ item.name }}</td>
+        <td>{{ item.target_table }}</td>
+        <td>{{ item.write_mode }} / {{ item.upsert_key }}</td>
+        <td class="{{ 'ok' if item.status == 'succeeded' else 'bad' }}">{{ item.status }}</td>
+        <td>{{ item.row_count }}</td>
+        <td>{{ item.error }}</td>
+      </tr>
+    {% else %}
+      <tr><td colspan="6" class="muted">{{ empty }}</td></tr>
+    {% endfor %}
+    </tbody>
+  </table>
+</div>
+{% endblock %}

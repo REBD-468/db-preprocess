@@ -1,0 +1,107 @@
+{% extends "base.html" %}
+{% block title %}新建{{ kind_label }}{% endblock %}
+{% block content %}
+<h1>新建{{ kind_label }}</h1>
+{% if error %}<div class="alert">{{ error }}</div>{% endif %}
+<form class="card" method="post" action="/rules/{{ kind }}/new{{ q }}" id="rule-form">
+  <label>规则名称</label>
+  <input name="name" required placeholder="例如：删除空客户名">
+  <label>说明</label>
+  <input name="description">
+  <label>步骤</label>
+  <div id="steps"></div>
+  <p><button type="button" class="secondary" id="add-step">添加步骤</button></p>
+  <input type="hidden" name="definition" id="definition" value="[]">
+  <div class="actions"><button type="submit">保存规则</button></div>
+</form>
+<script>
+const kind = {{ kind|tojson }};
+const ops = {
+  source: ["drop_na","dedup","fill_na","filter_compare","filter_isin","filter_range","filter_str","drop_cols","rename_cols","cast_type","calc_formula","date_diff","py_script"],
+  secondary: ["drop_na","dedup","fill_na","filter_compare","filter_isin","filter_range","filter_str","drop_cols","rename_cols","cast_type","calc_formula","date_diff","py_script"],
+  agg: ["join","groupby_agg","py_script"],
+  construct: ["date_diff","arith","fill_zero","time_window","join","groupby_agg","py_script"]
+};
+const labels = {
+  drop_na:"删除空值行", dedup:"去重", fill_na:"空值填充", filter_compare:"比较过滤", filter_isin:"集合过滤",
+  filter_range:"数值范围", filter_str:"文字过滤", drop_cols:"删除列", rename_cols:"重命名", cast_type:"类型转换",
+  calc_formula:"公式计算", date_diff:"日期差", py_script:"自定义脚本", join:"表关联", groupby_agg:"分组汇总",
+  arith:"四则计算", fill_zero:"空值填 0", time_window:"时间窗口"
+};
+const box = document.getElementById("steps");
+function field(name, placeholder, value) {
+  return '<label>' + name + '</label><input data-k="' + name + '" placeholder="' + (placeholder || "") + '" value="' + (value || "") + '">';
+}
+function area(name, placeholder) {
+  return '<label>' + name + '</label><textarea data-k="' + name + '" rows="4" placeholder="' + placeholder + '"></textarea>';
+}
+function fieldsFor(op) {
+  const f = field;
+  if (op === "drop_na" || op === "dedup" || op === "drop_cols" || op === "fill_zero") return f("cols", "customer,amount");
+  if (op === "fill_na") return f("col", "amount") + f("value", "0");
+  if (op === "filter_compare") return f("col", "status") + f("cmp", "==") + f("value", "paid");
+  if (op === "filter_isin" || op === "filter_str") return f("col", "status") + f("values", "paid,unpaid") + (op === "filter_str" ? f("match", "equals") : "");
+  if (op === "filter_range") return f("col", "amount") + f("min", "0") + f("max", "100");
+  if (op === "rename_cols") return f("mapping", "old:new,amount:amt");
+  if (op === "cast_type") return f("col", "amount") + f("dtype", "float");
+  if (op === "calc_formula" || op === "arith") return f("new_col", "double_amount") + f("formula", "amount * 2");
+  if (op === "date_diff") return f("col_start", "start_date") + f("col_end", "end_date") + f("new_col", "days") + f("unit", "days");
+  if (op === "join") return f("left", "main") + f("right", "extra") + f("left_on", "customer") + f("right_on", "name") + f("how", "left") + f("into", "main");
+  if (op === "groupby_agg") return f("src", "main") + f("by", "customer") + f("col", "amount") + f("func", "sum") + f("as", "amount_sum") + f("into", "main");
+  if (op === "time_window") return f("date_col", "order_date") + f("value_col", "amount") + f("by", "customer") + f("months", "6") + f("agg", "sum") + f("as", "amount_6m");
+  return area("code", "def transform(df):\n    return df.dropna()");
+}
+function addStep() {
+  const wrap = document.createElement("div");
+  wrap.className = "card";
+  const select = document.createElement("select");
+  (ops[kind] || ops.source).forEach((op) => {
+    const option = document.createElement("option");
+    option.value = op;
+    option.textContent = labels[op] || op;
+    select.appendChild(option);
+  });
+  const body = document.createElement("div");
+  function paint() { body.innerHTML = fieldsFor(select.value); }
+  select.addEventListener("change", paint);
+  wrap.appendChild(select);
+  wrap.appendChild(body);
+  const remove = document.createElement("button");
+  remove.type = "button";
+  remove.className = "secondary";
+  remove.textContent = "移除此步骤";
+  remove.addEventListener("click", () => wrap.remove());
+  wrap.appendChild(remove);
+  box.appendChild(wrap);
+  paint();
+}
+document.getElementById("add-step").addEventListener("click", addStep);
+addStep();
+document.getElementById("rule-form").addEventListener("submit", () => {
+  const steps = [];
+  box.querySelectorAll(".card").forEach((card) => {
+    const op = card.querySelector("select").value;
+    const step = {op};
+    card.querySelectorAll("[data-k]").forEach((input) => {
+      const key = input.dataset.k;
+      const value = input.value.trim();
+      if (!value) return;
+      if (["cols"].includes(key) || key === "values") step[key] = value.split(",").map((part) => part.trim()).filter(Boolean);
+      else if (key === "mapping") {
+        step.mapping = {};
+        value.split(",").forEach((pair) => {
+          const [left, right] = pair.split(":");
+          if (left && right) step.mapping[left.trim()] = right.trim();
+        });
+      } else if (key === "min" || key === "max" || key === "months") step[key] = Number(value);
+      else if (op === "groupby_agg" && key === "col") step.aggs = [{col: value, func: "", as: ""}];
+      else if (op === "groupby_agg" && key === "func") step.aggs[0].func = value;
+      else if (op === "groupby_agg" && key === "as") step.aggs[0].as = value;
+      else step[key] = value;
+    });
+    steps.push(step);
+  });
+  document.getElementById("definition").value = JSON.stringify(steps);
+});
+</script>
+{% endblock %}

@@ -1,7 +1,7 @@
 {% extends "base.html" %}
-{% block title %}数据作业{% endblock %}
+{% block title %}源表清洗{% endblock %}
 {% block content %}
-<h1>数据作业</h1>
+<h1>源表清洗</h1>
 <p class="lead">用取数结果做源表清洗，再按键写回目标表。写回前可查看目标表当前的键列。</p>
 {% if not fetch_ready %}<div class="note">还没有取数结果。作业需要先完成数据库取数。</div>{% endif %}
 {% if error %}<div class="alert">{{ error }}</div>{% endif %}

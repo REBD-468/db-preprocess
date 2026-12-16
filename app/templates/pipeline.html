@@ -1,0 +1,108 @@
+{% extends "base.html" %}
+{% block title %}清洗作业{% endblock %}
+{% block content %}
+<h1>清洗作业</h1>
+<p class="lead">源表清洗必选。多表聚合、二次清洗、特征构造可以不选。执行顺序为源表清洗 → 聚合 → 二次清洗 → 特征构造。</p>
+{% if error and not open_modal %}<div class="alert">{{ error }}</div>{% endif %}
+<div class="page-create-bar">
+  <button type="button" id="open-job">新建作业</button>
+</div>
+<div class="card" style="padding:0">
+  <table>
+    <thead><tr><th>ID</th><th>名称</th><th>状态</th><th>行数</th><th>说明</th></tr></thead>
+    <tbody>
+    {% for item in runs %}
+      <tr>
+        <td>{{ item.id }}</td>
+        <td>{{ item.name }}</td>
+        <td class="{{ 'ok' if item.status == 'succeeded' else 'bad' }}">{{ item.status }}</td>
+        <td>{{ item.row_count }}</td>
+        <td>{{ item.error or item.log }}</td>
+      </tr>
+    {% endfor %}
+    {% for item in legacy %}
+      <tr>
+        <td>{{ item.id }}</td>
+        <td>{{ item.name }}</td>
+        <td class="{{ 'ok' if item.status == 'succeeded' else 'bad' }}">{{ item.status }}</td>
+        <td>{{ item.row_count }}</td>
+        <td>{{ item.error or '早期示例' }}</td>
+      </tr>
+    {% endfor %}
+    {% if not runs and not legacy %}
+      <tr><td colspan="5" class="muted">暂无清洗作业，点击「新建作业」开始</td></tr>
+    {% endif %}
+    </tbody>
+  </table>
+</div>
+<dialog class="sheet" id="job-dialog">
+  <div class="sheet-head">
+    <h2>新建作业</h2>
+    <button type="button" class="secondary" id="close-job">关闭</button>
+  </div>
+  {% if error and open_modal %}<div class="alert">{{ error }}</div>{% endif %}
+  <form method="post" action="/jobs/pipeline/run{{ q }}">
+    <label>作业名称</label>
+    <input name="name" placeholder="例如：订单清洗闭环">
+    <label>源表清洗规则</label>
+    <select name="source_rule_id" required>
+      {% for item in source_rules %}<option value="{{ item.id }}">{{ item.name }}</option>{% endfor %}
+    </select>
+    <div class="row">
+      <div>
+        <label>多表聚合</label>
+        <select name="agg_rule_id"><option value="">不使用</option>{% for item in agg_rules %}<option value="{{ item.id }}">{{ item.name }}</option>{% endfor %}</select>
+      </div>
+      <div>
+        <label>二次清洗</label>
+        <select name="secondary_rule_id"><option value="">不使用</option>{% for item in secondary_rules %}<option value="{{ item.id }}">{{ item.name }}</option>{% endfor %}</select>
+      </div>
+    </div>
+    <label>特征构造</label>
+    <select name="construct_rule_id"><option value="">不使用</option>{% for item in construct_rules %}<option value="{{ item.id }}">{{ item.name }}</option>{% endfor %}</select>
+    <label>主表取数结果</label>
+    <select name="dataset_id" required>
+      {% for item in datasets %}<option value="{{ item.id }}">{{ item.name }}（{{ item.row_count }} 行）</option>{% endfor %}
+    </select>
+    <div class="row">
+      <div>
+        <label>附加表（聚合用）</label>
+        <select name="extra_dataset_id"><option value="">不使用</option>{% for item in datasets %}<option value="{{ item.id }}">{{ item.name }}</option>{% endfor %}</select>
+      </div>
+      <div>
+        <label>附加表别名</label>
+        <input name="extra_alias" value="extra">
+      </div>
+    </div>
+    <div class="row">
+      <div>
+        <label>写回数据源</label>
+        <select name="target_source_id"><option value="">不写回</option>{% for item in sources %}<option value="{{ item.id }}">{{ item.name }}</option>{% endfor %}</select>
+      </div>
+      <div>
+        <label>目标表</label>
+        <input name="target_table" placeholder="orders_out">
+      </div>
+    </div>
+    <div class="row">
+      <div>
+        <label>写入方式</label>
+        <select name="write_mode"><option value="upsert">Upsert</option><option value="append">追加</option><option value="replace">替换整表</option></select>
+      </div>
+      <div>
+        <label>Upsert 键列</label>
+        <input name="upsert_key" value="id">
+      </div>
+    </div>
+    <button type="submit">保存并执行</button>
+  </form>
+</dialog>
+<script>
+const jobDialog = document.getElementById("job-dialog");
+document.getElementById("open-job").addEventListener("click", () => jobDialog.showModal());
+document.getElementById("close-job").addEventListener("click", () => jobDialog.close());
+{% if open_modal %}
+jobDialog.showModal();
+{% endif %}
+</script>
+{% endblock %}

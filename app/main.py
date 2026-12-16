@@ -7,18 +7,35 @@ from fastapi.templating import Jinja2Templates
 
 from app.config import ROOT
 from app.crypto import encrypt_conn_url, public_error
-from app.db import CleanJob, DataSource, Dataset, QueryJob, init_db, session
+from app.db import CleanJob, DataSource, Dataset, PrepRule, PrepRun, QueryJob, init_db, session
 from app.engine import build_url, test_connection
+from app.prep_service import KINDS, delete_rule, run_pipeline, run_rule, save_rule
+from app.seed import seed_demo
 from app.services import run_fetch, run_job, run_preview
 
-app = FastAPI(title="数据库数据预处理")
+app = FastAPI(title="数据清洗-demo")
 app.mount("/static", StaticFiles(directory=ROOT / "app" / "static"), name="static")
 templates = Jinja2Templates(directory=str(ROOT / "app" / "templates"))
+
+
+def _step_count(text: str) -> int:
+    import json
+    try:
+        data = json.loads(text or "[]")
+    except json.JSONDecodeError:
+        return 0
+    return len(data) if isinstance(data, list) else 0
+
+
+templates.env.filters["step_count"] = _step_count
 
 
 @app.on_event("startup")
 def _startup() -> None:
     init_db()
+    seed_demo()
+    from app.schedule import start_scheduler
+    start_scheduler()
 
 
 def _q(request: Request) -> str:
@@ -34,6 +51,9 @@ def _steps(db) -> dict:
 
 
 def _ctx(request: Request, db, **extra):
+    from app.clean_runtime import get_settings
+    extra.setdefault("job_nav", "")
+    extra.setdefault("clean_settings", get_settings(db))
     return {"request": request, "q": _q(request), "embed": bool(_q(request)), **_steps(db), **extra}
 
 
@@ -200,15 +220,147 @@ def fetch_run(request: Request, source_id: int = Form(...), sql: str = Form(...)
 
 @app.get("/jobs", response_class=HTMLResponse)
 def jobs_page(request: Request):
+    return RedirectResponse("/rules/source" + _q(request), status_code=302)
+
+
+@app.post("/jobs/settings")
+def jobs_settings(
+    request: Request,
+    fetch_batch_size: int = Form(10000),
+    write_batch_size: int = Form(500),
+    page_mode: str = Form("cursor"),
+    keyset_column: str = Form("id"),
+    mem_danger_ratio_pct: int = Form(90),
+    parallel_shards: int = Form(1),
+):
+    from app.clean_runtime import save_settings
     db = session()
     try:
-        datasets = db.query(Dataset).order_by(Dataset.id.desc()).all()
+        save_settings(
+            db,
+            fetch_batch_size=fetch_batch_size,
+            write_batch_size=write_batch_size,
+            page_mode=page_mode,
+            keyset_column=keyset_column,
+            mem_danger_ratio_pct=mem_danger_ratio_pct,
+            parallel_shards=parallel_shards,
+        )
+    finally:
+        db.close()
+    back = request.headers.get("referer") or ("/jobs/pipeline" + _q(request))
+    return RedirectResponse(back, status_code=303)
+
+
+@app.get("/rules/{kind}", response_class=HTMLResponse)
+def rules_list(request: Request, kind: str):
+    if kind not in KINDS:
+        return RedirectResponse("/rules/source" + _q(request), status_code=302)
+    db = session()
+    try:
+        rules = db.query(PrepRule).filter(PrepRule.kind == kind).order_by(PrepRule.id.desc()).all()
+        datasets = db.query(Dataset).order_by(Dataset.id).all()
         sources = db.query(DataSource).order_by(DataSource.name).all()
-        jobs = db.query(CleanJob).order_by(CleanJob.id.desc()).limit(20).all()
         return templates.TemplateResponse(
             request,
-            "jobs.html",
-            _ctx(request, db, datasets=datasets, sources=sources, jobs=jobs, error="", active="jobs"),
+            "rules.html",
+            _ctx(
+                request, db,
+                kind=kind, kind_label=KINDS[kind], rules=rules, datasets=datasets, sources=sources,
+                error="", active="jobs", job_nav=kind,
+            ),
+        )
+    finally:
+        db.close()
+
+
+@app.get("/rules/{kind}/new", response_class=HTMLResponse)
+def rules_new(request: Request, kind: str):
+    if kind not in KINDS:
+        return RedirectResponse("/rules/source" + _q(request), status_code=302)
+    join = "&" if _q(request) else "?"
+    return RedirectResponse(f"/rules/{kind}" + _q(request) + join + "open=1", status_code=302)
+
+
+@app.post("/rules/{kind}/new")
+def rules_create(
+    request: Request,
+    kind: str,
+    name: str = Form(""),
+    description: str = Form(""),
+    definition: str = Form("[]"),
+    schedule_enabled: str = Form(""),
+    schedule_kind: str = Form(""),
+    schedule_expr: str = Form(""),
+    schedule_dataset_id: str = Form(""),
+):
+    db = session()
+    try:
+        save_rule(kind, name, definition, description, schedule_enabled, schedule_kind, schedule_expr, schedule_dataset_id)
+        return RedirectResponse(f"/rules/{kind}" + _q(request), status_code=303)
+    except Exception as exc:
+        rules = db.query(PrepRule).filter(PrepRule.kind == kind).order_by(PrepRule.id.desc()).all()
+        return templates.TemplateResponse(
+            request, "rules.html",
+            _ctx(
+                request, db, kind=kind, kind_label=KINDS.get(kind, kind),
+                rules=rules,
+                datasets=db.query(Dataset).order_by(Dataset.id).all(),
+                sources=db.query(DataSource).order_by(DataSource.name).all(),
+                error=public_error(exc), open_modal=True, active="jobs", job_nav=kind,
+            ),
+            status_code=400,
+        )
+    finally:
+        db.close()
+
+
+@app.post("/rules/{rule_id}/delete")
+def rules_delete(request: Request, rule_id: int):
+    db = session()
+    try:
+        rule = db.get(PrepRule, rule_id)
+        kind = rule.kind if rule else "source"
+        delete_rule(rule_id)
+        return RedirectResponse(f"/rules/{kind}" + _q(request), status_code=303)
+    finally:
+        db.close()
+
+
+@app.post("/rules/{rule_id}/run")
+def rules_run(
+    request: Request,
+    rule_id: int,
+    dataset_id: int = Form(...),
+    extra_dataset_id: str = Form(""),
+    extra_alias: str = Form("extra"),
+    target_source_id: str = Form(""),
+    target_table: str = Form(""),
+    write_mode: str = Form("upsert"),
+    upsert_key: str = Form("id"),
+):
+    db = session()
+    try:
+        rule = db.get(PrepRule, rule_id)
+        kind = rule.kind if rule else "source"
+        run_rule(
+            rule_id, dataset_id,
+            int(extra_dataset_id) if extra_dataset_id else None,
+            extra_alias, target_source_id, target_table, write_mode, upsert_key,
+        )
+        return RedirectResponse(f"/rules/{kind}" + _q(request), status_code=303)
+    except Exception as exc:
+        rule = db.get(PrepRule, rule_id)
+        kind = rule.kind if rule else "source"
+        rules = db.query(PrepRule).filter(PrepRule.kind == kind).order_by(PrepRule.id.desc()).all()
+        datasets = db.query(Dataset).order_by(Dataset.id).all()
+        sources = db.query(DataSource).order_by(DataSource.name).all()
+        return templates.TemplateResponse(
+            request, "rules.html",
+            _ctx(
+                request, db, kind=kind, kind_label=KINDS.get(kind, kind), rules=rules,
+                datasets=datasets, sources=sources, error=public_error(exc), active="jobs", job_nav=kind,
+            ),
+            status_code=400,
         )
     finally:
         db.close()
@@ -236,14 +388,146 @@ def jobs_run(
         run_job(name, dataset_id, rules, target_source_id, target_table, write_mode, upsert_key)
         return RedirectResponse("/jobs" + _q(request), status_code=303)
     except Exception as exc:
-        datasets = db.query(Dataset).order_by(Dataset.id.desc()).all()
+        datasets = db.query(Dataset).order_by(Dataset.id).all()
         sources = db.query(DataSource).order_by(DataSource.name).all()
         jobs = db.query(CleanJob).order_by(CleanJob.id.desc()).limit(20).all()
         return templates.TemplateResponse(
             request,
             "jobs.html",
-            _ctx(request, db, datasets=datasets, sources=sources, jobs=jobs, error=public_error(exc), active="jobs"),
+            _ctx(request, db, datasets=datasets, sources=sources, jobs=jobs, error=public_error(exc), active="jobs", job_nav="source"),
             status_code=400,
+        )
+    finally:
+        db.close()
+
+
+def _job_rows(db, status: str | None = None):
+    query = db.query(CleanJob).order_by(CleanJob.id.desc())
+    if status == "failed":
+        query = query.filter(CleanJob.status == "failed")
+    elif status == "active":
+        query = query.filter(CleanJob.status.notin_(["succeeded", "failed"]))
+    return query.limit(20).all()
+
+
+def _prep_rows(db, status: str | None = None):
+    query = db.query(PrepRun).order_by(PrepRun.id.desc())
+    if status == "failed":
+        query = query.filter(PrepRun.status == "failed")
+    elif status == "active":
+        query = query.filter(PrepRun.status.notin_(["succeeded", "failed"]))
+    elif status == "pipeline":
+        query = query.filter(PrepRun.kind == "pipeline")
+    return query.limit(20).all()
+
+
+@app.get("/jobs/pipeline", response_class=HTMLResponse)
+def jobs_pipeline(request: Request):
+    db = session()
+    try:
+        return templates.TemplateResponse(
+            request,
+            "pipeline.html",
+            _ctx(
+                request,
+                db,
+                runs=_prep_rows(db, "pipeline"),
+                legacy=_job_rows(db),
+                source_rules=db.query(PrepRule).filter(PrepRule.kind == "source").order_by(PrepRule.name).all(),
+                agg_rules=db.query(PrepRule).filter(PrepRule.kind == "agg").order_by(PrepRule.name).all(),
+                secondary_rules=db.query(PrepRule).filter(PrepRule.kind == "secondary").order_by(PrepRule.name).all(),
+                construct_rules=db.query(PrepRule).filter(PrepRule.kind == "construct").order_by(PrepRule.name).all(),
+                datasets=db.query(Dataset).order_by(Dataset.id).all(),
+                sources=db.query(DataSource).order_by(DataSource.name).all(),
+                error="",
+                open_modal=False,
+                active="jobs",
+                job_nav="pipeline",
+            ),
+        )
+    finally:
+        db.close()
+
+
+@app.post("/jobs/pipeline/run")
+def jobs_pipeline_run(
+    request: Request,
+    name: str = Form(""),
+    source_rule_id: int = Form(...),
+    agg_rule_id: str = Form(""),
+    secondary_rule_id: str = Form(""),
+    construct_rule_id: str = Form(""),
+    dataset_id: int = Form(...),
+    extra_dataset_id: str = Form(""),
+    extra_alias: str = Form("extra"),
+    target_source_id: str = Form(""),
+    target_table: str = Form(""),
+    write_mode: str = Form("upsert"),
+    upsert_key: str = Form("id"),
+):
+    db = session()
+    try:
+        run_pipeline(
+            name, source_rule_id, agg_rule_id, secondary_rule_id, construct_rule_id,
+            dataset_id, extra_dataset_id, extra_alias, target_source_id, target_table, write_mode, upsert_key,
+        )
+        return RedirectResponse("/jobs/pipeline" + _q(request), status_code=303)
+    except Exception as exc:
+        return templates.TemplateResponse(
+            request,
+            "pipeline.html",
+            _ctx(
+                request, db,
+                runs=_prep_rows(db, "pipeline"),
+                legacy=_job_rows(db),
+                source_rules=db.query(PrepRule).filter(PrepRule.kind == "source").order_by(PrepRule.name).all(),
+                agg_rules=db.query(PrepRule).filter(PrepRule.kind == "agg").order_by(PrepRule.name).all(),
+                secondary_rules=db.query(PrepRule).filter(PrepRule.kind == "secondary").order_by(PrepRule.name).all(),
+                construct_rules=db.query(PrepRule).filter(PrepRule.kind == "construct").order_by(PrepRule.name).all(),
+                datasets=db.query(Dataset).order_by(Dataset.id).all(),
+                sources=db.query(DataSource).order_by(DataSource.name).all(),
+                error=public_error(exc),
+                open_modal=True,
+                active="jobs",
+                job_nav="pipeline",
+            ),
+            status_code=400,
+        )
+    finally:
+        db.close()
+
+
+@app.get("/jobs/active", response_class=HTMLResponse)
+def jobs_active(request: Request):
+    kind = request.query_params.get("kind") or "all"
+    db = session()
+    try:
+        runs = _prep_rows(db, "active")
+        if kind != "all":
+            runs = [item for item in runs if item.kind == kind]
+        return templates.TemplateResponse(
+            request, "runs.html",
+            _ctx(request, db, runs=runs, kind_filter=kind, page_title="进行中",
+                 lead="尚未结束的规则执行和清洗作业。本 demo 在页面里同步执行，提交后会直接进入成功或失败。",
+                 empty="没有进行中的作业。", active="jobs", job_nav="active", status="active"),
+        )
+    finally:
+        db.close()
+
+
+@app.get("/jobs/failed", response_class=HTMLResponse)
+def jobs_failed(request: Request):
+    kind = request.query_params.get("kind") or "all"
+    db = session()
+    try:
+        runs = _prep_rows(db, "failed")
+        if kind != "all":
+            runs = [item for item in runs if item.kind == kind]
+        return templates.TemplateResponse(
+            request, "runs.html",
+            _ctx(request, db, runs=runs, kind_filter=kind, page_title="失败任务",
+                 lead="执行失败的规则和清洗作业。先看错误，再改规则或数据后重新执行。",
+                 empty="没有失败任务。", active="jobs", job_nav="failed", status="failed"),
         )
     finally:
         db.close()

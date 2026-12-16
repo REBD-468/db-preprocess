@@ -1,0 +1,82 @@
+{% extends "base.html" %}
+{% block title %}数据库取数{% endblock %}
+{% block content %}
+<h1>数据库取数</h1>
+<p class="lead">先预览最多 50 行，确认列和键，再执行取数。预览不会建任务，也不会改业务表。</p>
+{% if not sources_ready %}<div class="note">还没有测连成功的数据源。可以先去数据源设置。</div>{% endif %}
+{% if error %}<div class="alert">{{ error }}</div>{% endif %}
+<form class="card" id="fetch-form" method="post" action="/fetch/run{{ q }}">
+  <label>数据源</label>
+  <select name="source_id" required>
+    {% for item in sources %}
+    <option value="{{ item.id }}">{{ item.name }}（{{ item.db_type }}）</option>
+    {% endfor %}
+  </select>
+  <label>数据集名称</label>
+  <input name="dataset_name" placeholder="可留空，按数据源名和时间生成">
+  <label>只读 SQL</label>
+  <textarea name="sql" rows="6" required placeholder="SELECT id, name FROM orders"></textarea>
+  <div class="actions">
+    <button type="button" class="secondary" id="preview-btn">预览</button>
+    <button type="submit">执行取数</button>
+  </div>
+</form>
+<div class="card" id="preview-card" hidden>
+  <div class="muted" id="preview-status"></div>
+  <div class="preview-wrap"><table id="preview-table"></table></div>
+</div>
+<div class="card">
+  <h2>最近取数结果</h2>
+  <table>
+    <thead><tr><th>数据集</th><th>行数</th><th>列</th></tr></thead>
+    <tbody>
+    {% for item in datasets %}
+      <tr><td>{{ item.name }}</td><td>{{ item.row_count }}</td><td class="muted">{{ item.columns_json }}</td></tr>
+    {% else %}
+      <tr><td colspan="3" class="muted">还没有取数结果。</td></tr>
+    {% endfor %}
+    </tbody>
+  </table>
+</div>
+<div class="card">
+  <h2>取数任务</h2>
+  <table>
+    <thead><tr><th>编号</th><th>状态</th><th>行数</th><th>错误</th></tr></thead>
+    <tbody>
+    {% for item in jobs %}
+      <tr>
+        <td>#{{ item.id }}</td>
+        <td class="{{ 'ok' if item.status == 'succeeded' else 'bad' }}">{{ item.status }}</td>
+        <td>{{ item.row_count }}</td>
+        <td>{{ item.error }}</td>
+      </tr>
+    {% else %}
+      <tr><td colspan="4" class="muted">还没有任务。</td></tr>
+    {% endfor %}
+    </tbody>
+  </table>
+</div>
+<script>
+document.getElementById('preview-btn').addEventListener('click', async () => {
+  const form = document.getElementById('fetch-form');
+  const body = new URLSearchParams(new FormData(form));
+  const status = document.getElementById('preview-status');
+  const card = document.getElementById('preview-card');
+  card.hidden = false;
+  status.textContent = '正在预览…';
+  const res = await fetch('/fetch/preview', { method: 'POST', body });
+  const data = await res.json();
+  const table = document.getElementById('preview-table');
+  if (!data.ok) {
+    status.textContent = data.error || '预览失败';
+    table.innerHTML = '';
+    return;
+  }
+  const esc = (value) => String(value ?? '').replace(/[&<>"']/g, (ch) => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[ch]));
+  status.textContent = '预览 ' + data.row_count + ' 行';
+  const head = '<tr>' + data.columns.map(c => '<th>' + esc(c) + '</th>').join('') + '</tr>';
+  const bodyRows = data.rows.map(row => '<tr>' + data.columns.map(c => '<td>' + esc(row[c]) + '</td>').join('') + '</tr>').join('');
+  table.innerHTML = head + bodyRows;
+});
+</script>
+{% endblock %}

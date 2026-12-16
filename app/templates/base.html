@@ -1,0 +1,28 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>{% block title %}数据库数据预处理{% endblock %}</title>
+  <link rel="stylesheet" href="/static/app.css?v=3">
+</head>
+<body>
+<div class="app-frame">
+  <aside class="app-shell-sidebar">
+    <div class="app-sidebar-brand">数据库数据预处理</div>
+    <div class="app-nav-group-label">数据链路</div>
+    <ul class="app-nav-list">
+      <li><a class="{% if active == 'sources' %}active{% endif %}" href="/sources{{ q }}">数据源设置{% if sources_ready %}<span class="mark">已连通</span>{% endif %}</a></li>
+      <li><a class="{% if active == 'fetch' %}active{% endif %}" href="/fetch{{ q }}">数据库取数{% if fetch_ready %}<span class="mark">已有结果</span>{% endif %}</a></li>
+      <li><a class="{% if active == 'jobs' %}active{% endif %}" href="/jobs{{ q }}">数据作业{% if jobs_ready %}<span class="mark">已写回</span>{% endif %}</a></li>
+    </ul>
+    <ul class="app-nav-list app-nav-help">
+      <li><a class="{% if active == 'help' %}active{% endif %}" href="/help{{ q }}">帮助</a></li>
+    </ul>
+  </aside>
+  <main class="app-main">
+    {% block content %}{% endblock %}
+  </main>
+</div>
+</body>
+</html>

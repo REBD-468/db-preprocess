@@ -1,0 +1,139 @@
+:root {
+  --csa-primary: #367AFF;
+  --csa-text: #333333;
+  --csa-text-secondary: #666666;
+  --csa-text-muted: #BDC2C4;
+  --csa-page-bg: #F4F8F8;
+  --csa-sidebar-bg: #FFFFFF;
+  --csa-sidebar-border: rgba(0, 0, 0, 0.08);
+  --csa-font-ui: 12px;
+  --csa-font-page-title: 16px;
+  --csa-radius: 2px;
+  --app-sidebar-width: 15.5rem;
+}
+* { box-sizing: border-box; }
+html { font-size: 13px; height: 100%; }
+body {
+  margin: 0;
+  min-height: 100%;
+  color: var(--csa-text);
+  background: var(--csa-page-bg);
+  font-family: "Segoe UI", "Microsoft YaHei", "微软雅黑", sans-serif;
+  font-size: 12px;
+  line-height: 1.5;
+}
+a { color: var(--csa-primary); text-decoration: none; }
+.app-frame { display: flex; align-items: stretch; min-height: 100vh; width: 100%; }
+.app-shell-sidebar {
+  flex: 0 0 var(--app-sidebar-width);
+  width: var(--app-sidebar-width);
+  background: var(--csa-sidebar-bg);
+  border-right: 1px solid var(--csa-sidebar-border);
+  padding: 0.5rem 0.5rem 1rem;
+  position: sticky;
+  top: 0;
+  align-self: flex-start;
+  height: 100vh;
+  overflow: auto;
+}
+.app-sidebar-brand {
+  font-size: 14px;
+  font-weight: 650;
+  color: var(--csa-text);
+  border-bottom: 1px solid rgba(0, 0, 0, 0.06);
+  margin: 0.35rem 0.35rem 0.5rem;
+  padding: 0.45rem 0.2rem 0.7rem;
+}
+.app-nav-group-label {
+  margin: 0.35rem 0.55rem 0.2rem;
+  color: var(--csa-text);
+  font-weight: 650;
+  font-size: 12px;
+}
+.app-nav-list { list-style: none; margin: 0; padding: 0.15rem 0 0.35rem 0.35rem; }
+.app-nav-list a {
+  display: flex;
+  align-items: center;
+  gap: 0.35rem;
+  color: var(--csa-text-secondary);
+  font-size: 12px;
+  padding: 0.4rem 0.55rem;
+  border-radius: 2px;
+}
+.app-nav-list a:hover { background: rgba(54, 122, 255, 0.06); color: var(--csa-primary); }
+.app-nav-list a.active {
+  background: #367AFF;
+  color: #fff;
+  font-weight: 650;
+}
+.app-nav-list a .mark { margin-left: auto; font-size: 11px; color: #02D592; }
+.app-nav-list a.active .mark { color: #fff; }
+.app-nav-help { margin-top: 0.8rem; padding-top: 0.4rem; border-top: 1px solid rgba(0, 0, 0, 0.06); }
+.app-main {
+  flex: 1;
+  min-width: 0;
+  padding: 16px 24px 40px;
+  background: var(--csa-page-bg);
+}
+h1 {
+  font-size: 16px;
+  font-weight: 650;
+  margin: 0 0 6px;
+}
+.lead { color: var(--csa-text-secondary); margin: 0 0 14px; font-size: 12px; }
+.card {
+  background: #fff;
+  border: 1px solid rgba(0, 0, 0, 0.08);
+  border-radius: 2px;
+  padding: 14px 16px;
+  margin-bottom: 12px;
+}
+.card h2 { font-size: 14px; margin: 0 0 10px; }
+label { display: block; font-size: 12px; margin-bottom: 4px; color: var(--csa-text); }
+input, select, textarea {
+  width: 100%;
+  border: 1px solid #d9d9d9;
+  border-radius: 2px;
+  padding: 6px 8px;
+  font: inherit;
+  font-size: 12px;
+  margin-bottom: 10px;
+  background: #fff;
+  color: var(--csa-text);
+}
+input:focus, select:focus, textarea:focus {
+  outline: 1px solid #367AFF;
+  border-color: #367AFF;
+}
+.row { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+button, .btn {
+  border: 0;
+  background: #367AFF;
+  color: #fff;
+  border-radius: 2px;
+  padding: 6px 12px;
+  cursor: pointer;
+  font: inherit;
+  font-size: 12px;
+}
+button.secondary, .btn.secondary {
+  background: #fff;
+  color: var(--csa-text);
+  border: 1px solid #d9d9d9;
+}
+button.warn, .btn.warn { background: #fff; color: #FF6159; border: 1px solid #FF6159; }
+.actions { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+table { width: 100%; border-collapse: collapse; font-size: 12px; background: #fff; }
+th, td { border-bottom: 1px solid rgba(0, 0, 0, 0.06); text-align: left; padding: 8px 6px; vertical-align: top; }
+th { color: var(--csa-text-secondary); font-weight: 650; background: #F0F0F0; }
+tr:hover td { background: rgba(195, 216, 255, 0.45); }
+.ok { color: #02A874; }
+.bad { color: #FF6159; }
+.alert { background: #fff1f0; color: #a8071a; padding: 8px 10px; border-radius: 2px; margin-bottom: 12px; border: 1px solid #ffccc7; }
+.note { background: #FFFCF0; color: #666; padding: 8px 10px; border-radius: 2px; margin-bottom: 12px; border: 1px solid #ffe58f; }
+.preview-wrap { overflow: auto; max-height: 320px; }
+.muted { color: var(--csa-text-secondary); font-size: 12px; }
+code { font-size: 12px; background: #f5f5f5; padding: 0 4px; }
+@media (max-width: 800px) {
+  .row { grid-template-columns: 1fr; }
+}

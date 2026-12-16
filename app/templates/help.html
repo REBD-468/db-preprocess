@@ -1,0 +1,22 @@
+{% extends "base.html" %}
+{% block title %}帮助{% endblock %}
+{% block content %}
+<h1>帮助</h1>
+<p class="lead">本应用没有登录。谁可以打开页面，由嵌入它的宿主项目决定。</p>
+<div class="card">
+  <h2>数据源设置</h2>
+  <p>填写业务库连接并测连。密码加密后写入本应用自己的 SQLite，页面和错误信息里不出现口令。测连成功后，导航第一步打勾。</p>
+</div>
+<div class="card">
+  <h2>数据库取数</h2>
+  <p>SQL 只允许一条 SELECT 或 WITH。预览最多 50 行，不创建任务。执行取数会把结果存成数据集，供下一步作业使用，单次最多 10 万行。</p>
+</div>
+<div class="card">
+  <h2>数据作业</h2>
+  <p>对取数结果去掉空值、去重、填充或按列过滤，再写回目标表。Upsert 按键更新已有行，没有则插入。写回前用「查看源表键」确认目标表里的键列。</p>
+</div>
+<div class="card">
+  <h2>嵌入其他项目</h2>
+  <p>页面地址后加 <code>?embed=1</code>，放到宿主的 iframe 中即可。步骤状态接口是 <code>/api/steps</code>。</p>
+</div>
+{% endblock %}

@@ -1,0 +1,121 @@
+{% extends "base.html" %}
+{% block title %}数据作业{% endblock %}
+{% block content %}
+<h1>数据作业</h1>
+<p class="lead">用取数结果做源表清洗，再按键写回目标表。写回前可查看目标表当前的键列。</p>
+{% if not fetch_ready %}<div class="note">还没有取数结果。作业需要先完成数据库取数。</div>{% endif %}
+{% if error %}<div class="alert">{{ error }}</div>{% endif %}
+<form class="card" id="job-form" method="post" action="/jobs/run{{ q }}">
+  <label>作业名称</label>
+  <input name="name" placeholder="例如：订单清洗写回">
+  <label>取数结果</label>
+  <select name="dataset_id" required>
+    {% for item in datasets %}
+    <option value="{{ item.id }}">{{ item.name }}（{{ item.row_count }} 行）</option>
+    {% endfor %}
+  </select>
+  <div class="row">
+    <div>
+      <label>去掉空值的列</label>
+      <input name="drop_na" placeholder="id,name">
+    </div>
+    <div>
+      <label>去重列</label>
+      <input name="dedup" placeholder="id">
+    </div>
+  </div>
+  <div class="row">
+    <div>
+      <label>填充空值的列</label>
+      <input name="fill_cols" placeholder="status">
+    </div>
+    <div>
+      <label>填充值</label>
+      <input name="fill_value">
+    </div>
+  </div>
+  <div class="row">
+    <div>
+      <label>只保留列等于</label>
+      <input name="filter_col" placeholder="列名">
+    </div>
+    <div>
+      <label>比较值</label>
+      <input name="filter_value">
+    </div>
+  </div>
+  <label>目标数据源</label>
+  <select name="target_source_id" id="target-source" required>
+    {% for item in sources %}
+    <option value="{{ item.id }}">{{ item.name }}</option>
+    {% endfor %}
+  </select>
+  <label>目标表</label>
+  <input name="target_table" id="target-table" required placeholder="orders">
+  <label>写入方式</label>
+  <select name="write_mode" id="write-mode">
+    <option value="upsert">Upsert（按键更新或插入）</option>
+    <option value="append">追加</option>
+    <option value="replace">替换整表</option>
+  </select>
+  <div id="key-box">
+    <label>Upsert 键列</label>
+    <input name="upsert_key" id="upsert-key" value="id" placeholder="id 或多列用逗号分隔">
+    <button type="button" class="secondary" id="key-preview">查看源表键</button>
+  </div>
+  <div class="actions" style="margin-top:12px"><button type="submit">执行作业</button></div>
+</form>
+<div class="card" id="preview-card" hidden>
+  <div class="muted" id="preview-status"></div>
+  <div class="preview-wrap"><table id="preview-table"></table></div>
+</div>
+<div class="card">
+  <h2>最近作业</h2>
+  <table>
+    <thead><tr><th>名称</th><th>目标表</th><th>方式</th><th>状态</th><th>行数</th><th>错误</th></tr></thead>
+    <tbody>
+    {% for item in jobs %}
+      <tr>
+        <td>{{ item.name }}</td>
+        <td>{{ item.target_table }}</td>
+        <td>{{ item.write_mode }} / {{ item.upsert_key }}</td>
+        <td class="{{ 'ok' if item.status == 'succeeded' else 'bad' }}">{{ item.status }}</td>
+        <td>{{ item.row_count }}</td>
+        <td>{{ item.error }}</td>
+      </tr>
+    {% else %}
+      <tr><td colspan="6" class="muted">还没有作业。</td></tr>
+    {% endfor %}
+    </tbody>
+  </table>
+</div>
+<script>
+const mode = document.getElementById('write-mode');
+const keyBox = document.getElementById('key-box');
+function syncMode() { keyBox.style.display = mode.value === 'upsert' ? 'block' : 'none'; }
+mode.addEventListener('change', syncMode);
+syncMode();
+document.getElementById('key-preview').addEventListener('click', async () => {
+  const body = new URLSearchParams();
+  body.set('source_id', document.getElementById('target-source').value);
+  body.set('table', document.getElementById('target-table').value);
+  body.set('columns', document.getElementById('upsert-key').value);
+  const card = document.getElementById('preview-card');
+  const status = document.getElementById('preview-status');
+  card.hidden = false;
+  status.textContent = '正在查看源表键…';
+  const res = await fetch('/fetch/preview', { method: 'POST', body });
+  const data = await res.json();
+  const table = document.getElementById('preview-table');
+  if (!data.ok) {
+    status.textContent = data.error || '查看失败';
+    table.innerHTML = '';
+    return;
+  }
+  const esc = (value) => String(value ?? '').replace(/[&<>"']/g, (ch) => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[ch]));
+  status.textContent = '源表键预览 ' + data.row_count + ' 行';
+  table.innerHTML = '<tr>' + data.columns.map(c => '<th>' + esc(c) + '</th>').join('') + '</tr>'
+    + data.rows.map(row => '<tr>' + data.columns.map(c => '<td>' + esc(row[c]) + '</td>').join('') + '</tr>').join('');
+});
+</script>
+{% endblock %}

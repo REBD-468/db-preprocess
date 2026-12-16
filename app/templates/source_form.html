@@ -1,0 +1,45 @@
+{% extends "base.html" %}
+{% block title %}新建数据源{% endblock %}
+{% block content %}
+<h1>新建数据源</h1>
+<p class="lead">保存时会立即测连。SQLite 用于本机把整条链路跑通，其余类型连接外部业务库。</p>
+{% if error %}<div class="alert">{{ error }}</div>{% endif %}
+<form class="card" method="post" action="/sources/new{{ q }}" autocomplete="off">
+  <label>名称</label>
+  <input name="name" required>
+  <label>类型</label>
+  <select name="db_type" id="db-type" required>
+    <option value="sqlite">SQLite 文件</option>
+    <option value="mysql">MySQL</option>
+    <option value="oceanbase">OceanBase</option>
+    <option value="pg">PostgreSQL</option>
+    <option value="dm">达梦 DM8</option>
+  </select>
+  <div id="net">
+    <div class="row">
+      <div><label>主机</label><input name="host" id="host"></div>
+      <div><label>端口</label><input name="port" placeholder="留空用默认端口"></div>
+    </div>
+    <div class="row">
+      <div><label>用户名</label><input name="user"></div>
+      <div><label>密码</label><input name="password" type="password"></div>
+    </div>
+  </div>
+  <label id="db-label">SQLite 文件路径</label>
+  <input name="database" id="database" required>
+  <label>说明</label>
+  <input name="description">
+  <button type="submit">保存并测连</button>
+  <a class="btn secondary" href="/sources{{ q }}">返回</a>
+</form>
+<script>
+  const typeEl = document.getElementById('db-type');
+  function syncType() {
+    const sqlite = typeEl.value === 'sqlite';
+    document.getElementById('net').style.display = sqlite ? 'none' : 'block';
+    document.getElementById('db-label').textContent = sqlite ? 'SQLite 文件路径' : '数据库名 / Schema';
+  }
+  typeEl.addEventListener('change', syncType);
+  syncType();
+</script>
+{% endblock %}

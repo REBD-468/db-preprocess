@@ -1,0 +1,29 @@
+{% extends "base.html" %}
+{% block title %}数据源设置{% endblock %}
+{% block content %}
+<h1>数据源设置</h1>
+<p class="lead">保存业务库连接并测连。测连成功后，这一步在导航上打勾。口令只加密存放，页面不回显。</p>
+<p><a class="btn" href="/sources/new{{ q }}">新建数据源</a></p>
+<div class="card">
+  {% if not sources %}
+  <p class="muted">还没有数据源。</p>
+  {% else %}
+  <table>
+    <thead><tr><th>名称</th><th>类型</th><th>测连</th><th></th></tr></thead>
+    <tbody>
+    {% for item in sources %}
+      <tr>
+        <td>{{ item.name }}<div class="muted">{{ item.description }}</div></td>
+        <td>{{ item.db_type }}</td>
+        <td class="{{ 'ok' if item.last_test_ok else 'bad' }}">{{ item.last_test_message or '未测连' }}</td>
+        <td class="actions">
+          <form method="post" action="/sources/{{ item.id }}/test"><button class="secondary" type="submit">重新测连</button></form>
+          <form method="post" action="/sources/{{ item.id }}/delete" onsubmit="return confirm('删除该数据源？');"><button class="warn" type="submit">删除</button></form>
+        </td>
+      </tr>
+    {% endfor %}
+    </tbody>
+  </table>
+  {% endif %}
+</div>
+{% endblock %}
